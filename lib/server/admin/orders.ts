@@ -94,6 +94,31 @@ export async function getOrderAdmin(id: string): Promise<OrderDetail | null> {
   return loadOrder(id);
 }
 
+/** Statuses where the items are still on the shelf, so deleting the order must give the stock back. */
+export const HOLDS_STOCK: OrderStatus[] = ["pending", "confirmed", "processing"];
+
+/**
+ * Permanently removes an order (items and timeline go with it). Cancelled and
+ * returned orders were already restocked; shipped and delivered goods have left.
+ * Callers must authorise first.
+ */
+export async function deleteOrder(id: string) {
+  return sql.begin(async (tx) => {
+    const [o] = await tx<{ order_number: string; status: OrderStatus }[]>`
+      select order_number, status from orders where id = ${id} for update`;
+    if (!o) return null;
+    const restocked = HOLDS_STOCK.includes(o.status);
+    if (restocked) {
+      await tx`
+        update products p set stock = p.stock + i.qty, updated_at = now()
+        from (select product_id, sum(quantity)::int as qty from order_items where order_id = ${id} and product_id is not null group by product_id) i
+        where p.id = i.product_id and p.track_inventory`;
+    }
+    await tx`delete from orders where id = ${id}`;
+    return { orderNumber: o.order_number, restocked };
+  });
+}
+
 type OwnerFilter = { userId: string; email: string };
 
 const ownedBy = (owner?: OwnerFilter) =>

@@ -822,12 +822,16 @@ export default function ProductDetailView({
                 <span className="font-sans text-2xl font-bold text-[#111111] sm:text-3xl xl:text-[32px] 2xl:text-4xl">
                   Rs. {product.price.toLocaleString("en-IN")}.00
                 </span>
-                <span className="font-sans text-sm font-medium text-[#757575] line-through sm:text-base xl:text-lg xl:font-semibold xl:text-[#171717]/60">
-                  Rs. {product.originalPrice.toLocaleString("en-IN")}.00
-                </span>
-                <span className="rounded-full bg-[#111111] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FAF6EE] xl:text-xs">
-                  Save ₹{savings.toLocaleString("en-IN")} ({discountPercent}% OFF)
-                </span>
+                {savings > 0 && (
+                  <>
+                    <span className="font-sans text-sm font-medium text-[#757575] line-through sm:text-base xl:text-lg xl:font-semibold xl:text-[#171717]/60">
+                      Rs. {product.originalPrice.toLocaleString("en-IN")}.00
+                    </span>
+                    <span className="rounded-full bg-[#111111] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FAF6EE] xl:text-xs">
+                      Save ₹{savings.toLocaleString("en-IN")} ({discountPercent}% OFF)
+                    </span>
+                  </>
+                )}
               </div>
               <p className="mt-1.5 text-[11px] font-medium text-[#171717]/65 xl:text-xs xl:font-semibold xl:text-[#171717]/80 2xl:text-[13px]">
                 {pp.price_note}
