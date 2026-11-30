@@ -9,6 +9,13 @@ import OrderTimeline from "@/components/orders/OrderTimeline";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/StatusBadges";
 import { NotesForm, PaymentForm, ShippingForm, StatusForm } from "@/components/admin/OrderForms";
 import CopyButton from "@/components/admin/CopyButton";
+import ShiprocketPanel from "@/components/admin/ShiprocketPanel";
+import OrderProgress from "@/components/orders/OrderProgress";
+import ShipmentTracking from "@/components/orders/ShipmentTracking";
+import TrackingAutoRefresh from "@/components/orders/TrackingAutoRefresh";
+import { autoSyncShipmentAction } from "@/app/admin/_actions/shipping";
+import { isShiprocketConfigured } from "@/lib/server/shiprocket";
+import { DEFAULT_PACKAGE, trackingSnapshot } from "@/lib/shipping";
 import { formatDate } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Order" };
@@ -31,9 +38,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   ]
     .filter(Boolean)
     .join("\n");
+  const estimatedWeight = Math.round((order.item_count * DEFAULT_PACKAGE.itemWeightKg + DEFAULT_PACKAGE.packagingWeightKg) * 100) / 100;
 
   return (
     <>
+      <TrackingAutoRefresh orderId={order.id} snapshot={trackingSnapshot(order)} action={autoSyncShipmentAction} />
       <PageHeader
         title={`Order ${order.order_number}`}
         description={`Placed ${formatDate(order.created_at, true)}`}
@@ -52,6 +61,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           </div>
         }
       />
+
+      <div className="mb-6">
+        <OrderProgress status={order.status} placedAt={order.created_at} history={order.history} />
+      </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
@@ -149,9 +162,40 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </div>
             )}
           </Card>
-          <Card title="Shipping & tracking">
-            <ShippingForm id={order.id} courier={order.courier} trackingNumber={order.tracking_number} trackingUrl={order.tracking_url} />
+          <Card title="Shiprocket">
+            <ShiprocketPanel
+              orderId={order.id}
+              status={order.status}
+              configured={isShiprocketConfigured()}
+              shiprocketOrderId={order.shiprocket_order_id}
+              shipmentId={order.shiprocket_shipment_id}
+              shipmentStatus={order.shiprocket_status}
+              awb={order.tracking_number}
+              defaults={{
+                weight: estimatedWeight,
+                length: DEFAULT_PACKAGE.lengthCm,
+                breadth: DEFAULT_PACKAGE.breadthCm,
+                height: DEFAULT_PACKAGE.heightCm,
+              }}
+            >
+              {order.tracking_number && (
+                <ShipmentTracking
+                  courier={order.courier}
+                  awb={order.tracking_number}
+                  trackingUrl={order.tracking_url}
+                  status={order.shiprocket_status}
+                  location={order.shiprocket_location}
+                  scans={order.shiprocket_scans}
+                />
+              )}
+            </ShiprocketPanel>
           </Card>
+          {/* Hand-typed tracking, for orders shipped outside Shiprocket (a sync would overwrite it). */}
+          {!order.shiprocket_order_id && (
+            <Card title="Shipping & tracking">
+              <ShippingForm id={order.id} courier={order.courier} trackingNumber={order.tracking_number} trackingUrl={order.tracking_url} />
+            </Card>
+          )}
           <Card title="Internal notes">
             <NotesForm id={order.id} notes={order.admin_notes} />
           </Card>

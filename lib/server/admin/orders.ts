@@ -3,6 +3,7 @@ import { sql } from "../db";
 import { requireAdmin } from "../session";
 import { isUuid } from "./categories";
 import { ORDER_STATUSES, PAYMENT_STATUSES, type OrderStatus, type PaymentStatus } from "@/lib/format";
+import { trackingSnapshot, type TrackingScan } from "@/lib/shipping";
 
 const PAGE_SIZE = 20;
 
@@ -62,6 +63,11 @@ export interface OrderDetail extends OrderListItem {
   tracking_url: string;
   razorpay_order_id: string;
   razorpay_payment_id: string;
+  shiprocket_order_id: string;
+  shiprocket_shipment_id: string;
+  shiprocket_status: string;
+  shiprocket_location: string;
+  shiprocket_scans: TrackingScan[];
   customer_notes: string;
   admin_notes: string;
   updated_at: Date;
@@ -88,16 +94,30 @@ export async function getOrderAdmin(id: string): Promise<OrderDetail | null> {
   return loadOrder(id);
 }
 
+type OwnerFilter = { userId: string; email: string };
+
+const ownedBy = (owner?: OwnerFilter) =>
+  owner ? sql`and (user_id = ${owner.userId} or (email = ${owner.email} and ${owner.email} <> ''))` : sql``;
+
+/** Progress fingerprint polled by order pages (callers must authorise first). */
+export async function loadTrackingSnapshot(id: string, ownerFilter?: OwnerFilter): Promise<string | null> {
+  if (!isUuid(id)) return null;
+  const [o] = await sql<Parameters<typeof trackingSnapshot>[0][]>`
+    select status, payment_status, courier, tracking_number, shiprocket_order_id, shiprocket_status, shiprocket_location, shiprocket_scans
+    from orders where id = ${id} ${ownedBy(ownerFilter)}`;
+  return o ? trackingSnapshot(o) : null;
+}
+
 /** Shared loader (callers must authorise first). */
-export async function loadOrder(id: string, ownerFilter?: { userId: string; email: string }): Promise<OrderDetail | null> {
+export async function loadOrder(id: string, ownerFilter?: OwnerFilter): Promise<OrderDetail | null> {
   if (!isUuid(id)) return null;
   const [o] = await sql<Omit<OrderDetail, "items" | "history" | "item_count">[]>`
     select id, order_number, user_id, customer_name, email::text as email, phone, shipping_address, mrp_total, subtotal,
            gift_wrap_total, prepaid_discount, coupon_code, coupon_discount, shipping_fee, payment_fee, total, payment_method,
            payment_status, status, courier, tracking_number, tracking_url, razorpay_order_id, razorpay_payment_id,
+           shiprocket_order_id, shiprocket_shipment_id, shiprocket_status, shiprocket_location, shiprocket_scans,
            customer_notes, admin_notes, created_at, updated_at
-    from orders where id = ${id}
-    ${ownerFilter ? sql`and (user_id = ${ownerFilter.userId} or (email = ${ownerFilter.email} and ${ownerFilter.email} <> ''))` : sql``}`;
+    from orders where id = ${id} ${ownedBy(ownerFilter)}`;
   if (!o) return null;
   const items = await sql<OrderDetail["items"]>`
     select oi.id, oi.product_id, oi.product_name, oi.product_slug,
